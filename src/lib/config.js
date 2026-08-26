@@ -12,6 +12,7 @@ const config = {
   batchLimit: Number(process.env.OCR_BATCH_LIMIT) || 10,
   variants: Math.max(1, Number(process.env.OCR_VARIANTS) || 4),
   expectedLength: Math.max(1, Number(process.env.OCR_EXPECTED_LENGTH) || 6),
+  httpLog: process.env.HTTP_LOG !== '0',
 };
 
 module.exports = config;

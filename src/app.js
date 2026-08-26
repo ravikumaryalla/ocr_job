@@ -2,8 +2,9 @@
 
 const express = require('express');
 const cors = require('cors');
-const morgan = require('morgan');
 
+const config = require('./lib/config');
+const { requestLogger } = require('./lib/httpLog');
 const ocrRouter = require('./routes/ocr');
 const worker = require('./lib/worker');
 
@@ -11,7 +12,9 @@ function createApp() {
   const app = express();
 
   app.use(cors());
-  if (process.env.NODE_ENV !== 'test') app.use(morgan('tiny'));
+  // Ahead of express.json: a rejected body (too large, malformed) skips every
+  // middleware after the parser, and those are the requests worth seeing.
+  if (config.httpLog && process.env.NODE_ENV !== 'test') app.use(requestLogger());
   // Base64 inflates the payload by ~33%, so the JSON limit sits above MAX_IMAGE_MB.
   app.use(express.json({ limit: '10mb' }));
 

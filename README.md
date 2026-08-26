@@ -146,6 +146,26 @@ See [.env.example](.env.example). `OCR_VARIANTS` trades latency for accuracy;
 `OCR_WORKERS` should be at least 4 because one solve fans out into roughly
 `variants × expectedLength` recognize calls.
 
+## Logging
+
+One line per request on stdout: what was asked, the code we answered with, and how long it
+took. Request bodies are never logged — they are mostly a megabyte of base64.
+
+```
+GET  /health      200  workerReady=true                                 1ms
+POST /ocr         200  483921  conf 97  agree 1  4/4 variants         205ms
+POST /ocr/batch   200  483921, 105746  2/2 ok                         324ms
+POST /ocr         422  NO_TEXT_FOUND  no characters could be read     412ms
+POST /ocr         400  INVALID_BASE64  image payload is not valid base64  1ms
+```
+
+`confidence` is on every success line because it is the number the caller thresholds on, so a
+run of low-confidence readings is visible without instrumenting the scraper. `HTTP_LOG=0`
+silences it.
+
+The logger sits ahead of the JSON body parser, so requests the parser itself rejects — oversized
+or malformed bodies, which skip every middleware after it — still get a line.
+
 ## Tests
 
 ```bash
