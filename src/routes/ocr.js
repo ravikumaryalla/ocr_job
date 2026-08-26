@@ -36,8 +36,19 @@ router.post('/', async (req, res, next) => {
     const result = await readCaptcha(req.body && req.body.image, req.body);
 
     if (result.text === '') {
+      // Carry the per-variant detail into the failure. A bare 422 gives the
+      // caller nothing to act on, and the two causes need opposite responses:
+      // every variant mis-segmenting (boxes != expectedLength) means the
+      // expectedLength or the image is wrong, while variants segmenting fine
+      // but reading nothing points at the glyphs themselves.
       return res.status(422).json({
-        error: { code: 'NO_TEXT_FOUND', message: 'no characters could be read from the image' },
+        error: {
+          code: 'NO_TEXT_FOUND',
+          message: 'no characters could be read from the image',
+          expectedLength: resolveExpectedLength(req.body && req.body.expectedLength),
+          usedVariants: result.usedVariants,
+          variants: result.variants,
+        },
       });
     }
 
