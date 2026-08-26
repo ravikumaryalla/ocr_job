@@ -3,8 +3,7 @@
 const express = require('express');
 const config = require('../lib/config');
 const { decodeImage } = require('../lib/decodeImage');
-const { preprocess } = require('../lib/preprocess');
-const worker = require('../lib/worker');
+const { solve } = require('../lib/solve');
 
 const router = express.Router();
 
@@ -13,36 +12,44 @@ function resolveWhitelist(value) {
   return config.whitelist;
 }
 
-// Tesseract happily emits stray spaces/newlines and the odd character outside
-// the whitelist; strip both so the caller gets exactly the captcha string.
-function cleanText(raw, whitelist) {
-  const allowed = new Set(whitelist.split(''));
-  return raw
-    .split('')
-    .filter((ch) => allowed.has(ch))
-    .join('');
+// The caller almost always knows how many characters to expect - eCourts
+// captchas are always 6 digits - and telling us lets a mis-segmented variant
+// be discarded instead of voting nonsense into the result.
+function resolveExpectedLength(value) {
+  const n = Number(value);
+  if (Number.isInteger(n) && n > 0 && n <= 32) return n;
+  return config.expectedLength;
 }
 
-async function readCaptcha(image, whitelist) {
+function readCaptcha(image, body) {
   const { buffer } = decodeImage(image);
-  const processed = await preprocess(buffer);
-  const { text, confidence } = await worker.recognize(processed, whitelist);
-  return { text: cleanText(text, whitelist), confidence };
+  return solve(buffer, {
+    whitelist: resolveWhitelist(body && body.whitelist),
+    expectedLength: resolveExpectedLength(body && body.expectedLength),
+    debug: Boolean(body && body.debug),
+  });
 }
 
 router.post('/', async (req, res, next) => {
   const startedAt = Date.now();
   try {
-    const whitelist = resolveWhitelist(req.body && req.body.whitelist);
-    const { text, confidence } = await readCaptcha(req.body && req.body.image, whitelist);
+    const result = await readCaptcha(req.body && req.body.image, req.body);
 
-    if (text === '') {
+    if (result.text === '') {
       return res.status(422).json({
         error: { code: 'NO_TEXT_FOUND', message: 'no characters could be read from the image' },
       });
     }
 
-    return res.json({ text, confidence, ms: Date.now() - startedAt });
+    return res.json({
+      text: result.text,
+      confidence: result.confidence,
+      perChar: result.perChar,
+      agreement: result.agreement,
+      usedVariants: result.usedVariants,
+      ms: Date.now() - startedAt,
+      ...(result.debug ? { debug: result.debug, variants: result.variants } : {}),
+    });
   } catch (err) {
     return next(err);
   }
@@ -63,12 +70,17 @@ router.post('/batch', async (req, res, next) => {
       });
     }
 
-    const whitelist = resolveWhitelist(req.body.whitelist);
     const results = await Promise.all(
       images.map(async (image, index) => {
         try {
-          const { text, confidence } = await readCaptcha(image, whitelist);
-          return { index, text, confidence };
+          const result = await readCaptcha(image, req.body);
+          return {
+            index,
+            text: result.text,
+            confidence: result.confidence,
+            perChar: result.perChar,
+            agreement: result.agreement,
+          };
         } catch (err) {
           return {
             index,

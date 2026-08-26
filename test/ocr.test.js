@@ -12,8 +12,10 @@ const { createApp } = require('../src/app');
 const worker = require('../src/lib/worker');
 
 const app = createApp();
-const sample = (name) =>
-  fs.readFileSync(path.join(__dirname, '..', 'samples', name)).toString('base64');
+// Sample sets are laid out as samples/<set>/<label>.png - the filename is the
+// ground truth, which is what bench/run.js reads too.
+const sample = (set, name) =>
+  fs.readFileSync(path.join(__dirname, '..', 'samples', set, name)).toString('base64');
 
 test.after(async () => {
   await worker.terminate();
@@ -27,7 +29,7 @@ test('GET /health reports status', async () => {
 test('POST /ocr reads a captcha sent as a data URI', async () => {
   const res = await request(app)
     .post('/ocr')
-    .send({ image: `data:image/png;base64,${sample('captcha1.png')}` })
+    .send({ image: `data:image/png;base64,${sample('legacy', '483921.png')}` })
     .expect(200);
 
   assert.strictEqual(res.body.text, '483921');
@@ -38,7 +40,7 @@ test('POST /ocr reads a captcha sent as a data URI', async () => {
 test('POST /ocr accepts bare base64 without the data URI prefix', async () => {
   const res = await request(app)
     .post('/ocr')
-    .send({ image: sample('captcha2.png') })
+    .send({ image: sample('legacy', '105746.png') })
     .expect(200);
 
   assert.strictEqual(res.body.text, '105746');
@@ -47,7 +49,7 @@ test('POST /ocr accepts bare base64 without the data URI prefix', async () => {
 test('POST /ocr/batch reads several captchas at once', async () => {
   const res = await request(app)
     .post('/ocr/batch')
-    .send({ images: [sample('captcha1.png'), sample('captcha2.png')] })
+    .send({ images: [sample('legacy', '483921.png'), sample('legacy', '105746.png')] })
     .expect(200);
 
   assert.deepStrictEqual(
